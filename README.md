@@ -1,6 +1,6 @@
 # Sami LLM Proxy Server
 
-A lightweight HTTP/HTTPS proxy server for routing LLM API requests through a neutral server. Designed for use with Sami or any application that needs to proxy LLM API calls.
+An HTTP forward proxy with CONNECT support for Companion and other clients. For remote clients, use a TLS listener in front of the proxy.
 
 ## Features
 
@@ -14,61 +14,66 @@ A lightweight HTTP/HTTPS proxy server for routing LLM API requests through a neu
 - ✅ **Docker Ready** - Pre-configured for easy deployment
 - ✅ **Lightweight** - Minimal dependencies, fast startup
 
-## Quick Start
+## Set up an HTTPS proxy for Companion
 
-### Docker (Recommended)
+This example uses Docker for the proxy and [stunnel](https://www.stunnel.org/) for TLS. Use a Linux server with Docker, stunnel and OpenSSL installed. Point a DNS name such as `proxy.example.com` at the server and obtain a TLS certificate for that name from a CA trusted by the computer running Companion. The example uses TCP port `8443` for clients.
+
+### 1. Start the proxy with a password
+
+Run these commands once in a new directory on the server. Keep `proxy.env` so you can reuse the same credentials when recreating the container.
 
 ```bash
-# Pull and run
-docker run -d \
-  --name sami-llm-proxy \
-  -p 8080:8080 \
-  --restart unless-stopped \
+(
+  umask 077
+  password=$(openssl rand -hex 24) && printf '%s\n' \
+    'PROXY_AUTH_USERNAME=companion' \
+    "PROXY_AUTH_PASSWORD=$password" > proxy.env
+)
+docker run -d --name sami-llm-proxy --restart unless-stopped \
+  --env-file ./proxy.env \
+  -p 127.0.0.1:8080:8080 \
   samiapp/sami-llm-proxy:latest
+curl --fail --retry 5 --retry-all-errors http://127.0.0.1:8080/health
 ```
 
-### Docker Compose
+The proxy's HTTP listener stays on loopback. Allow inbound TCP `8443` in the server firewall and keep port `8080` private.
 
-**Option 1: Using environment variables in docker-compose.yml**
-```yaml
-version: '3.8'
-services:
-  proxy:
-    image: samiapp/sami-llm-proxy:latest
-    ports:
-      - "8080:8080"
-    environment:
-      - PROXY_PORT=8080
-      - PROXY_AUTH_USERNAME=admin
-      - PROXY_AUTH_PASSWORD=secret
-    restart: unless-stopped
+### 2. Enable TLS
+
+Save this as `/etc/stunnel/companion-proxy.conf` and replace the example certificate and key paths. Use the full certificate chain and its matching private key.
+
+```ini
+foreground = yes
+pid =
+
+[companion-proxy]
+client = no
+accept = 0.0.0.0:8443
+connect = 127.0.0.1:8080
+cert = /etc/letsencrypt/live/proxy.example.com/fullchain.pem
+key = /etc/letsencrypt/live/proxy.example.com/privkey.pem
 ```
 
-**Option 2: Using .env file (recommended)**
-```yaml
-version: '3.8'
-services:
-  proxy:
-    image: samiapp/sami-llm-proxy:latest
-    ports:
-      - "8080:8080"
-    env_file:
-      - .env
-    restart: unless-stopped
-```
+Run `sudo stunnel /etc/stunnel/companion-proxy.conf` for the first check. On distributions that name the binary `stunnel4`, use that command instead. For ongoing use, run this configuration under your service manager and reload or restart stunnel after certificate renewal. stunnel forwards the connection as a TCP stream, preserving the HTTP `CONNECT` request.
 
-Create `.env` file (see `.env.example` for template):
-```bash
-PROXY_PORT=8080
-PROXY_AUTH_USERNAME=admin
-PROXY_AUTH_PASSWORD=secret
-LOG_LEVEL=info
-PROXY_TIMEOUT_MS=1200000
-```
+### 3. Check and connect Companion
+
+From the computer running Companion, run this command with your server's DNS name. Enter the password from `proxy.env` when curl prompts. A successful response from `https://example.com/` checks both the TLS connection to the proxy and the authenticated tunnel through it.
 
 ```bash
-docker-compose up -d
+curl --fail --proxy https://proxy.example.com:8443 \
+  --proxy-user companion https://example.com/
 ```
+
+The proxy address is **`https://proxy.example.com:8443`**. Enter it in Companion's proxy settings using the separate fields below.
+
+| Companion field | Value |
+|---|---|
+| Server | `proxy.example.com` |
+| Port | `8443` |
+| Type | `HTTPS` |
+| Username | `companion` |
+| Password | The value of `PROXY_AUTH_PASSWORD` in `proxy.env` |
 
 ## Configuration
 
@@ -88,124 +93,6 @@ docker-compose up -d
 | `MAX_CONCURRENT_CONNECTIONS` | `50000` | Maximum number of concurrent connections (DoS protection). Large limit to allow high load |
 | `MAX_URL_LENGTH` | `16384` | Maximum URL length in characters (DoS protection). Large limit (16KB) to allow long URLs but prevent memory exhaustion |
 
-### Example: With Authentication
-
-**Option 1: Using environment variables directly**
-```bash
-docker run -d \
-  --name sami-llm-proxy \
-  -p 8080:8080 \
-  -e PROXY_AUTH_USERNAME=admin \
-  -e PROXY_AUTH_PASSWORD=secret123 \
-  samiapp/sami-llm-proxy:latest
-```
-
-**Option 2: Using .env file (recommended)**
-```bash
-# Create .env file (see .env.example for template)
-cat > .env << EOF
-PROXY_PORT=8080
-PROXY_AUTH_USERNAME=admin
-PROXY_AUTH_PASSWORD=secret123
-LOG_LEVEL=info
-PROXY_TIMEOUT_MS=1200000
-EOF
-
-# Run with --env-file
-docker run -d \
-  --name sami-llm-proxy \
-  -p 8080:8080 \
-  --env-file .env \
-  samiapp/sami-llm-proxy:latest
-```
-
-### Example: With IP Filtering
-
-```bash
-docker run -d \
-  --name sami-llm-proxy \
-  -p 8080:8080 \
-  -e ALLOWED_IPS="192.168.1.100,10.0.0.50" \
-  samiapp/sami-llm-proxy:latest
-```
-
-### Example: With Custom Timeout (for slow LLM models)
-
-```bash
-# 30 minutes timeout for slow thinking models
-docker run -d \
-  --name sami-llm-proxy \
-  -p 8080:8080 \
-  -e PROXY_TIMEOUT_MS=1800000 \
-  samiapp/sami-llm-proxy:latest
-```
-
-## Configuration with .env File
-
-For easier configuration, you can use a `.env` file. This is especially useful for Docker Compose or when managing multiple environment variables.
-
-1. **Copy the example file:**
-   ```bash
-   cp .env.example .env
-   ```
-
-2. **Edit `.env` with your settings:**
-   ```bash
-   PROXY_PORT=8080
-   PROXY_AUTH_USERNAME=admin
-   PROXY_AUTH_PASSWORD=your-secure-password
-   LOG_LEVEL=info
-   PROXY_TIMEOUT_MS=1200000
-   ```
-
-3. **Use with Docker:**
-   ```bash
-   docker run -d \
-     --name sami-llm-proxy \
-     -p 8080:8080 \
-     --env-file .env \
-     samiapp/sami-llm-proxy:latest
-   ```
-
-4. **Use with Docker Compose:**
-   ```yaml
-   services:
-     proxy:
-       image: samiapp/sami-llm-proxy:latest
-       env_file:
-         - .env
-   ```
-
-**Security Note:** The `.env` file is excluded from Git (see `.gitignore`). Never commit your `.env` file with real credentials to version control. Use `.env.example` as a template.
-
-## Usage
-
-### In Sami Application
-
-Configure proxy settings in Sami:
-- **Host**: Your server IP or domain
-- **Port**: `8080` (or your configured port)
-- **Type**: `http`
-- **Username**: (if authentication is enabled)
-- **Password**: (if authentication is enabled)
-
-### Testing
-
-```bash
-# Test proxy connectivity
-curl http://your-server:8080
-
-# Test health check endpoint (no authentication required)
-curl http://your-server:8080/health
-# Returns: {"status":"ok","timestamp":"...","uptime":123.45,"version":"1.0.0"}
-
-# Test proxied request
-curl -x http://your-server:8080 https://api.openai.com/v1/models
-
-# With authentication
-curl -x http://admin:secret123@your-server:8080 https://api.openai.com/v1/models
-```
-
 ## Logs
 
 ```bash
@@ -219,14 +106,11 @@ docker logs -f sami-llm-proxy
 docker logs --tail 100 sami-llm-proxy
 ```
 
-## Security Recommendations
+## Deployment notes
 
-1. **Use HTTPS** - Set up a reverse proxy (Nginx/Caddy) with SSL/TLS
-2. **Enable Authentication** - Always set `PROXY_AUTH_USERNAME` and `PROXY_AUTH_PASSWORD`
-3. **Brute Force Protection** - Enabled by default (10 failed attempts per 5 minutes). Adjust `AUTH_FAIL_RATE_LIMIT_MAX_ATTEMPTS` and `AUTH_FAIL_RATE_LIMIT_WINDOW_MS` if needed
-4. **Restrict IPs** - Use `ALLOWED_IPS` to limit access
-5. **Firewall** - Configure firewall rules to restrict access
-6. **Keep Updated** - Regularly pull the latest image
+- Keep both authentication variables set and store the password file outside version control.
+- Limit access to the TLS port in the server firewall if you know the client IP addresses. With the stunnel setup above, the proxy sees stunnel's address, so applying `ALLOWED_IPS` to remote client addresses in the proxy does not work.
+- Check for new image releases and renew the TLS certificate.
 
 ## Building from Source
 
@@ -248,7 +132,7 @@ npm start
 
 - Docker (for containerized deployment)
 - Node.js 20+ (for direct deployment)
-- Open port (default: 8080)
+- A public TLS port (8443 in the example above) for remote clients
 
 ## License
 
