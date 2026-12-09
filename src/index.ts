@@ -11,6 +11,7 @@ import http from 'http';
 import https from 'https';
 import net from 'net';
 import { parse as parseUrl } from 'url';
+import { DESTINATION_DENIED, isForbiddenLiteral, lookupPublicDestination } from './publicDestination.js';
 
 // Configuration from environment variables
 // AI-NOTE: [FIXED] Validate configuration values to prevent NaN and invalid ranges
@@ -45,6 +46,16 @@ const PROXY_PORT = parsePort(process.env.PROXY_PORT, 8080, 'PROXY_PORT');
 const PROXY_ADDRESS = process.env.PROXY_ADDRESS || '0.0.0.0'; // AI-NOTE: 0.0.0.0 = listen on all interfaces (correct for Docker)
 const PROXY_AUTH_USERNAME = process.env.PROXY_AUTH_USERNAME;
 const PROXY_AUTH_PASSWORD = process.env.PROXY_AUTH_PASSWORD;
+const destinationMode = process.env.PROXY_DESTINATION_MODE ?? 'public';
+if (destinationMode !== 'public' && destinationMode !== 'any') {
+  console.error('[ERROR] PROXY_DESTINATION_MODE must be public or any');
+  process.exit(1);
+}
+const publicDestinationsOnly = destinationMode === 'public';
+// В public собственные агенты сохраняют reuse сокетов и не наследуют
+// внешнюю маршрутизацию глобальных агентов. В any остаются штатные агенты.
+const directHttpAgent = publicDestinationsOnly ? new http.Agent({ keepAlive: true, timeout: 5000 }) : undefined;
+const directHttpsAgent = publicDestinationsOnly ? new https.Agent({ keepAlive: true, timeout: 5000 }) : undefined;
 const LOG_LEVEL = (process.env.LOG_LEVEL || 'info').toLowerCase(); // AI-NOTE: Default is info
 const ALLOWED_IPS = process.env.ALLOWED_IPS?.split(',').map(ip => ip.trim()).filter(Boolean) || [];
 // AI-NOTE: Request timeout in milliseconds (default: 20 minutes for slow LLM models with thinking mode)
@@ -224,6 +235,12 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
     }
     return;
   }
+
+  if (publicDestinationsOnly && isForbiddenLiteral(parsedUrl.hostname)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('Forbidden: Destination address is not public');
+    return;
+  }
   
   // AI-NOTE: [ERROR PROTECTION] If port is 443, it's always HTTPS, even if protocol is specified as http://
   // In normal operation, HttpsProxyAgent uses CONNECT for HTTPS requests (handled above, lines 180-236)
@@ -272,6 +289,10 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
   const options = {
     hostname: parsedUrl.hostname,
     port: finalPort,
+    ...(publicDestinationsOnly && {
+      lookup: lookupPublicDestination,
+      agent: isHttps ? directHttpsAgent : directHttpAgent,
+    }),
     path: fullPath,
     method: req.method,
     headers: filteredHeaders
@@ -468,8 +489,9 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
     });
     if (!res.headersSent && !res.destroyed) {
       try {
-        res.writeHead(502, { 'Content-Type': 'text/plain' });
-        res.end('Proxy error: ' + err.message);
+        const forbidden = (err as NodeJS.ErrnoException).code === DESTINATION_DENIED;
+        res.writeHead(forbidden ? 403 : 502, { 'Content-Type': 'text/plain' });
+        res.end(forbidden ? 'Forbidden: Destination address is not public' : 'Proxy error: ' + err.message);
       } catch (writeErr) {
         log('debug', 'Failed to write proxy error response', { error: writeErr });
       }
@@ -687,6 +709,11 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
       authFailRateLimitMap.delete(clientIP);
     }
 
+    if (publicDestinationsOnly && isForbiddenLiteral(hostname)) {
+      clientSocket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return;
+    }
+
     // AI-NOTE: [INFO] Log target domain for monitoring and statistics
     log('info', 'HTTPS tunnel request', { 
       domain: hostname, 
@@ -699,6 +726,7 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
     const targetSocket = net.createConnection({
       host: hostname,
       port: port,
+      ...(publicDestinationsOnly && { lookup: lookupPublicDestination }),
       timeout: PROXY_TIMEOUT_MS,
     }, () => {
       log('debug', 'Target connection established', { hostname, port });
@@ -772,7 +800,8 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
       });
       if (!clientSocket.destroyed && !clientSocket.writableEnded) {
         try {
-          clientSocket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+          const forbidden = (err as NodeJS.ErrnoException).code === DESTINATION_DENIED;
+          clientSocket.write(forbidden ? 'HTTP/1.1 403 Forbidden\r\n\r\n' : 'HTTP/1.1 502 Bad Gateway\r\n\r\n');
         } catch (writeErr) {
           log('debug', 'Failed to write error response', { error: writeErr });
         }
@@ -1102,6 +1131,7 @@ server.listen(PROXY_PORT, PROXY_ADDRESS, () => {
     port: PROXY_PORT,
     address: PROXY_ADDRESS,
     auth: PROXY_AUTH_USERNAME ? 'enabled' : 'disabled',
+    destinationMode,
     allowedIPs: ALLOWED_IPS.length > 0 ? ALLOWED_IPS : 'all',
     logLevel: LOG_LEVEL,
     timeout: `${PROXY_TIMEOUT_MS}ms (${Math.round(PROXY_TIMEOUT_MS / 60000)} minutes)`,

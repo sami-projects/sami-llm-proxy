@@ -27,7 +27,8 @@ Run these commands once in a new directory on the server. Keep `proxy.env` so yo
   umask 077
   password=$(openssl rand -hex 24) && printf '%s\n' \
     'PROXY_AUTH_USERNAME=companion' \
-    "PROXY_AUTH_PASSWORD=$password" > proxy.env
+    "PROXY_AUTH_PASSWORD=$password" \
+    'PROXY_DESTINATION_MODE=public' > proxy.env
 )
 docker run -d --name sami-llm-proxy --restart unless-stopped \
   --env-file ./proxy.env \
@@ -87,11 +88,14 @@ The proxy address is **`https://proxy.example.com:8443`**. Enter it in Companion
 | `PROXY_AUTH_PASSWORD` | - | Basic Auth password (optional) |
 | `LOG_LEVEL` | `info` | Logging level: `error`, `info`, or `debug` |
 | `ALLOWED_IPS` | - | Comma-separated list of allowed IP addresses |
+| `PROXY_DESTINATION_MODE` | `public` | `public` permits only public addresses for HTTP and CONNECT. `any` permits all destinations reachable from the proxy, including private addresses. |
 | `PROXY_TIMEOUT_MS` | `1200000` | Request timeout in milliseconds (default: 20 minutes). Increase for slow LLM models with thinking mode |
 | `AUTH_FAIL_RATE_LIMIT_WINDOW_MS` | `300000` | Time window in milliseconds for counting failed authentication attempts (default: 5 minutes) |
 | `AUTH_FAIL_RATE_LIMIT_MAX_ATTEMPTS` | `10` | Maximum failed authentication attempts before IP is temporarily blocked (default: 10 attempts per window). Authenticated requests are not rate limited |
 | `MAX_CONCURRENT_CONNECTIONS` | `50000` | Maximum number of concurrent connections (DoS protection). Large limit to allow high load |
 | `MAX_URL_LENGTH` | `16384` | Maximum URL length in characters (DoS protection). Large limit (16KB) to allow long URLs but prevent memory exhaustion |
+
+The proxy defaults to `public` when `PROXY_DESTINATION_MODE` is unset. When upgrading an existing deployment that relies on private destinations, set `PROXY_DESTINATION_MODE=any` explicitly. In Docker, `localhost` refers to the proxy container itself. The mode is read at startup. To change it, restart a local process with the new environment or recreate the Docker container. An invalid value prevents startup.
 
 ## Logs
 
