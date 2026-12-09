@@ -27,8 +27,7 @@ Run these commands once in a new directory on the server. Keep `proxy.env` so yo
   umask 077
   password=$(openssl rand -hex 24) && printf '%s\n' \
     'PROXY_AUTH_USERNAME=companion' \
-    "PROXY_AUTH_PASSWORD=$password" \
-    'PROXY_DESTINATION_MODE=public' > proxy.env
+    "PROXY_AUTH_PASSWORD=$password" > proxy.env
 )
 docker run -d --name sami-llm-proxy --restart unless-stopped \
   --env-file ./proxy.env \
