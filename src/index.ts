@@ -46,14 +46,21 @@ const PROXY_PORT = parsePort(process.env.PROXY_PORT, 8080, 'PROXY_PORT');
 const PROXY_ADDRESS = process.env.PROXY_ADDRESS || '0.0.0.0'; // AI-NOTE: 0.0.0.0 = listen on all interfaces (correct for Docker)
 const PROXY_AUTH_USERNAME = process.env.PROXY_AUTH_USERNAME;
 const PROXY_AUTH_PASSWORD = process.env.PROXY_AUTH_PASSWORD;
+const PROXY_AUTH_SECONDARY_PASSWORD = process.env.PROXY_AUTH_SECONDARY_PASSWORD;
+// Both passwords belong to the same username. Remove the secondary password once clients have switched.
+if (Boolean(PROXY_AUTH_USERNAME) !== Boolean(PROXY_AUTH_PASSWORD) ||
+    (PROXY_AUTH_SECONDARY_PASSWORD && !PROXY_AUTH_PASSWORD)) {
+  console.error('[ERROR] Configure both PROXY_AUTH_USERNAME and PROXY_AUTH_PASSWORD before enabling proxy authentication');
+  process.exit(1);
+}
 const destinationMode = process.env.PROXY_DESTINATION_MODE ?? 'public';
 if (destinationMode !== 'public' && destinationMode !== 'any') {
   console.error('[ERROR] PROXY_DESTINATION_MODE must be public or any');
   process.exit(1);
 }
 const publicDestinationsOnly = destinationMode === 'public';
-// В public собственные агенты сохраняют reuse сокетов и не наследуют
-// внешнюю маршрутизацию глобальных агентов. В any остаются штатные агенты.
+// In public mode, dedicated agents reuse sockets without inheriting
+// routing from global agents. In any mode, the default agents are used.
 const directHttpAgent = publicDestinationsOnly ? new http.Agent({ keepAlive: true, timeout: 5000 }) : undefined;
 const directHttpsAgent = publicDestinationsOnly ? new https.Agent({ keepAlive: true, timeout: 5000 }) : undefined;
 const LOG_LEVEL = (process.env.LOG_LEVEL || 'info').toLowerCase(); // AI-NOTE: Default is info
@@ -201,7 +208,8 @@ function checkAuth(authHeader: string | undefined): boolean {
     }
     const username = credentials.substring(0, colonIndex);
     const password = credentials.substring(colonIndex + 1);
-    return username === PROXY_AUTH_USERNAME && password === PROXY_AUTH_PASSWORD;
+    return username === PROXY_AUTH_USERNAME &&
+      (password === PROXY_AUTH_PASSWORD || Boolean(PROXY_AUTH_SECONDARY_PASSWORD && password === PROXY_AUTH_SECONDARY_PASSWORD));
   } catch {
     return false;
   }

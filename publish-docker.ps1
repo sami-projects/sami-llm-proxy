@@ -1,16 +1,16 @@
 # Sami LLM Proxy - Publish to Docker Hub Script
-# Скрипт для сборки и публикации образа на Docker Hub
+# Build and publish the image to Docker Hub
 
 Write-Host "=== Sami LLM Proxy - Publish to Docker Hub ===" -ForegroundColor Cyan
 Write-Host ""
 
-# Конфигурация
+# Configuration
 $dockerHubUser = "samiapp"
 $imageName = "sami-llm-proxy"
 $fullImageName = "$dockerHubUser/$imageName"
 $tag = "latest"
 
-# Проверка Docker
+# Check that Docker is available
 Write-Host "Checking Docker..." -ForegroundColor Yellow
 try {
     docker --version | Out-Null
@@ -21,7 +21,7 @@ try {
     exit 1
 }
 
-# Проверка авторизации на Docker Hub
+# Sign in to Docker Hub
 Write-Host ""
 Write-Host "Authenticating with Docker Hub..." -ForegroundColor Yellow
 Write-Host "Docker will use saved credentials if available." -ForegroundColor Gray
@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ""
 Write-Host "✓ Successfully authenticated with Docker Hub" -ForegroundColor Green
 
-# Сборка образа
+# Build the image
 Write-Host ""
 Write-Host "Building Docker image with tag: $fullImageName`:$tag" -ForegroundColor Yellow
 Write-Host "This may take a few minutes..." -ForegroundColor Gray
@@ -51,7 +51,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "✓ Image built successfully!" -ForegroundColor Green
 
-# Публикация образа
+# Publish the image
 Write-Host ""
 Write-Host "Pushing image to Docker Hub..." -ForegroundColor Yellow
 Write-Host "Repository: $fullImageName" -ForegroundColor Gray

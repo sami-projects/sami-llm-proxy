@@ -1,6 +1,6 @@
 #!/bin/bash
-# Скрипт для обновления sami-llm-proxy с Docker Hub
-# Использование: ./update-proxy.sh
+# Update sami-llm-proxy from Docker Hub
+# Usage: ./update-proxy.sh
 
 CONTAINER_NAME="sami-llm-proxy"
 IMAGE_NAME="samiapp/sami-llm-proxy:latest"
@@ -8,7 +8,7 @@ IMAGE_NAME="samiapp/sami-llm-proxy:latest"
 echo "=== Updating $CONTAINER_NAME ==="
 echo ""
 
-# Проверка существования контейнера
+# Check whether the container exists
 if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     echo "Stopping existing container..."
     docker stop $CONTAINER_NAME
@@ -19,7 +19,7 @@ else
     echo "Container not found, will create new one"
 fi
 
-# Получить новый образ
+# Pull the new image
 echo ""
 echo "Pulling latest image from Docker Hub..."
 docker pull $IMAGE_NAME
@@ -29,11 +29,11 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Запустить новый контейнер
+# Start the new container
 echo ""
 echo "Starting new container..."
 
-# Проверка наличия .env файла
+# Check for an .env file
 ENV_FILE=".env"
 if [ ! -f "$ENV_FILE" ]; then
     echo "WARNING: .env file not found in current directory!"

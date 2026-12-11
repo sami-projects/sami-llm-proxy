@@ -1,4 +1,4 @@
-// Проверка исходящего адреса общая для HTTP-запросов и туннелей CONNECT.
+// HTTP requests and CONNECT tunnels share the same destination checks.
 import dns from 'node:dns';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 
@@ -11,7 +11,7 @@ function subnets(cidrs: string[]): BlockList {
   return list;
 }
 
-// Специальные назначения IANA и multicast недоступны через публичный прокси.
+// The public proxy blocks IANA special-purpose and multicast destinations.
 const nonPublicIPv4 = subnets([
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
   '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
@@ -30,7 +30,7 @@ function isPublicAddress(address: string): boolean {
   if (!version || address.includes('%')) return false;
   const family = version === 6 ? 'ipv6' : 'ipv4';
   if (publicExceptions.check(address, family)) return true;
-  // BlockList проверяет IPv4-mapped IPv6 по тем же IPv4-подсетям.
+  // BlockList checks IPv4-mapped IPv6 addresses against the same IPv4 subnets.
   if (ipv4OrMapped.check(address, family)) return !nonPublicIPv4.check(address, family);
   return globalIPv6.check(address, 'ipv6') && !nonPublicIPv6.check(address, 'ipv6');
 }
@@ -38,13 +38,13 @@ function isPublicAddress(address: string): boolean {
 export const DESTINATION_DENIED = 'ERR_PROXY_DESTINATION_DENIED';
 
 export function isForbiddenLiteral(hostname: string): boolean {
-  // Node обходит lookup для числового назначения. Его проверяем до создания сокета.
+  // Node skips DNS lookup for IP literals, so check them before creating the socket.
   return isIP(hostname) !== 0 && !isPublicAddress(hostname);
 }
 
 export const lookupPublicDestination: LookupFunction = (hostname, options, callback) => {
-  // Проверяем весь ответ резолвера и передаём эти же адреса самому сокету.
-  // Семейство и порядок из запроса Node сохраняют обычную логику выбора адреса.
+  // Validate the entire DNS response and pass the same addresses to the socket.
+  // Preserve Node's requested address family and ordering.
   dns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) {
       callback(error, '', 0);

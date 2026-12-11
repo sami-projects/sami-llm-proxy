@@ -1,10 +1,10 @@
 # Sami LLM Proxy - Docker Build Script for Windows
-# Простой скрипт для сборки Docker образа на Windows
+# Build the Docker image on Windows
 
 Write-Host "=== Sami LLM Proxy - Docker Build ===" -ForegroundColor Cyan
 Write-Host ""
 
-# Проверка наличия Docker
+# Check that Docker is installed
 Write-Host "Checking Docker..." -ForegroundColor Yellow
 try {
     $dockerVersion = docker --version
@@ -14,7 +14,7 @@ try {
     exit 1
 }
 
-# Проверка что Docker работает
+# Check that the Docker daemon is running
 Write-Host "Checking Docker daemon..." -ForegroundColor Yellow
 try {
     docker ps | Out-Null
@@ -29,7 +29,7 @@ Write-Host "Building Docker image..." -ForegroundColor Yellow
 Write-Host "This may take a few minutes on first build..." -ForegroundColor Gray
 Write-Host ""
 
-# Сборка образа
+# Build the image
 $imageName = "sami-llm-proxy"
 $buildCommand = "docker build -t $imageName ."
 

@@ -84,7 +84,8 @@ The proxy address is **`https://proxy.example.com:8443`**. Enter it in Companion
 | `PROXY_PORT` | `8080` | Port to listen on |
 | `PROXY_ADDRESS` | `0.0.0.0` | Address to bind to (`0.0.0.0` = all interfaces) |
 | `PROXY_AUTH_USERNAME` | - | Basic Auth username (optional) |
-| `PROXY_AUTH_PASSWORD` | - | Basic Auth password (optional) |
+| `PROXY_AUTH_PASSWORD` | - | Primary Basic Auth password (required when a username is configured) |
+| `PROXY_AUTH_SECONDARY_PASSWORD` | - | Optional secondary Basic Auth password for the same username |
 | `LOG_LEVEL` | `info` | Logging level: `error`, `info`, or `debug` |
 | `ALLOWED_IPS` | - | Comma-separated list of allowed IP addresses |
 | `PROXY_DESTINATION_MODE` | `public` | `public` permits only public addresses for HTTP and CONNECT. `any` permits all destinations reachable from the proxy, including private addresses. |
@@ -111,7 +112,7 @@ docker logs --tail 100 sami-llm-proxy
 
 ## Deployment notes
 
-- Keep both authentication variables set and store the password file outside version control.
+- Set the username and primary password together. During rotation, set the new value as the primary password and the previous value as the secondary password. Restart with both values before distributing the new credentials. When clients have switched, remove the secondary password and restart. Keep the password file outside version control.
 - Limit access to the TLS port in the server firewall if you know the client IP addresses. With the stunnel setup above, the proxy sees stunnel's address, so applying `ALLOWED_IPS` to remote client addresses in the proxy does not work.
 - Check for new image releases and renew the TLS certificate.
 

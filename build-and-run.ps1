@@ -1,10 +1,10 @@
 # Sami LLM Proxy - Build and Run Script for Windows
-# Собирает образ и запускает контейнер
+# Build the image and start the container
 
 Write-Host "=== Sami LLM Proxy - Build and Run ===" -ForegroundColor Cyan
 Write-Host ""
 
-# Проверка наличия Docker
+# Check that Docker is available
 Write-Host "Checking Docker..." -ForegroundColor Yellow
 try {
     docker --version | Out-Null
@@ -18,7 +18,7 @@ try {
 $imageName = "sami-llm-proxy"
 $containerName = "sami-llm-proxy"
 
-# Остановить и удалить существующий контейнер если есть
+# Stop and remove the existing container, if present
 Write-Host ""
 Write-Host "Checking for existing container..." -ForegroundColor Yellow
 $existing = docker ps -a --filter "name=$containerName" --format "{{.Names}}"
@@ -29,7 +29,7 @@ if ($existing -eq $containerName) {
     docker rm $containerName | Out-Null
 }
 
-# Сборка образа
+# Build the image
 Write-Host ""
 Write-Host "Building Docker image..." -ForegroundColor Yellow
 docker build -t $imageName .
@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "✓ Image built successfully!" -ForegroundColor Green
 
-# Запуск контейнера
+# Start the container
 Write-Host ""
 Write-Host "Starting container..." -ForegroundColor Yellow
 docker run -d `

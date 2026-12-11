@@ -1,17 +1,17 @@
 @echo off
 REM Sami LLM Proxy - Publish to Docker Hub Script (CMD)
-REM Скрипт для сборки и публикации образа на Docker Hub
+REM Build and publish the image to Docker Hub
 
 echo === Sami LLM Proxy - Publish to Docker Hub ===
 echo.
 
-REM Конфигурация
+REM Configuration
 set DOCKER_HUB_USER=samiapp
 set IMAGE_NAME=sami-llm-proxy
 set FULL_IMAGE_NAME=%DOCKER_HUB_USER%/%IMAGE_NAME%
 set TAG=latest
 
-REM Проверка Docker
+REM Check that Docker is available
 echo Checking Docker...
 docker --version >nul 2>&1
 if %errorlevel% neq 0 (
@@ -25,7 +25,7 @@ if %errorlevel% neq 0 (
 )
 echo [OK] Docker is ready
 
-REM Проверка авторизации
+REM Sign in to Docker Hub
 echo.
 echo Authenticating with Docker Hub...
 echo Docker will use saved credentials if available.
@@ -40,7 +40,7 @@ if %errorlevel% neq 0 (
 echo.
 echo [OK] Successfully authenticated with Docker Hub
 
-REM Сборка образа
+REM Build the image
 echo.
 echo Building Docker image with tag: %FULL_IMAGE_NAME%:%TAG%
 echo This may take a few minutes...
@@ -56,7 +56,7 @@ if %errorlevel% neq 0 (
 
 echo [OK] Image built successfully!
 
-REM Публикация образа
+REM Publish the image
 echo.
 echo Pushing image to Docker Hub...
 echo Repository: %FULL_IMAGE_NAME%

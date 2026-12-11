@@ -1,11 +1,11 @@
 @echo off
 REM Sami LLM Proxy - Docker Build Script for Windows (CMD)
-REM Простой скрипт для сборки Docker образа на Windows
+REM Build the Docker image on Windows
 
 echo === Sami LLM Proxy - Docker Build ===
 echo.
 
-REM Проверка наличия Docker
+REM Check that Docker is installed
 echo Checking Docker...
 docker --version >nul 2>&1
 if %errorlevel% neq 0 (
@@ -14,7 +14,7 @@ if %errorlevel% neq 0 (
 )
 echo [OK] Docker found
 
-REM Проверка что Docker работает
+REM Check that the Docker daemon is running
 echo Checking Docker daemon...
 docker ps >nul 2>&1
 if %errorlevel% neq 0 (
@@ -28,7 +28,7 @@ echo Building Docker image...
 echo This may take a few minutes on first build...
 echo.
 
-REM Сборка образа
+REM Build the image
 set IMAGE_NAME=sami-llm-proxy
 docker build -t %IMAGE_NAME% .
 
