@@ -113,7 +113,7 @@ docker logs --tail 100 sami-llm-proxy
 ## Deployment notes
 
 - Set the username and primary password together. During rotation, set the new value as the primary password and the previous value as the secondary password. Restart with both values before distributing the new credentials. When clients have switched, remove the secondary password and restart. Keep the password file outside version control.
-- Limit access to the TLS port in the server firewall if you know the client IP addresses. With the stunnel setup above, the proxy sees stunnel's address, so applying `ALLOWED_IPS` to remote client addresses in the proxy does not work.
+- Limit access to the TLS port in the server firewall if you know the client IP addresses. To apply IP filtering and failed-login limits per client behind stunnel, use the optional mode below.
 - Check for new image releases and renew the TLS certificate.
 
 ## Building from Source
@@ -137,6 +137,15 @@ npm start
 - Docker (for containerized deployment)
 - Node.js 20+ (for direct deployment)
 - A public TLS port (8443 in the example above) for remote clients
+
+## Client IPs behind stunnel
+
+To apply IP filtering and failed-login limits per client, keep the proxy's backend port private and reachable only by stunnel.
+
+1. In `proxy.env`, set `PROXY_PROTOCOL_TRUSTED_PEERS` to stunnel's IP as seen by the proxy. This may be the Docker bridge gateway. Separate multiple trusted IPs with commas.
+2. In the corresponding stunnel service, add `protocol = proxy` to send the client IP using PROXY protocol v1.
+
+Check `/health` and an authenticated CONNECT through the stunnel HTTPS port before switching clients.
 
 ## License
 

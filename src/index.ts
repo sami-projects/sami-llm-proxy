@@ -12,6 +12,7 @@ import https from 'https';
 import net from 'net';
 import { parse as parseUrl } from 'url';
 import { DESTINATION_DENIED, isForbiddenLiteral, lookupPublicDestination } from './publicDestination.js';
+import { createProxyProtocolListener, proxyClientAddress } from './proxyProtocol.js';
 
 // Configuration from environment variables
 // AI-NOTE: [FIXED] Validate configuration values to prevent NaN and invalid ranges
@@ -44,6 +45,7 @@ function parsePositiveInt(envVar: string | undefined, defaultValue: number, name
 
 const PROXY_PORT = parsePort(process.env.PROXY_PORT, 8080, 'PROXY_PORT');
 const PROXY_ADDRESS = process.env.PROXY_ADDRESS || '0.0.0.0'; // AI-NOTE: 0.0.0.0 = listen on all interfaces (correct for Docker)
+const proxyProtocolPeers = process.env.PROXY_PROTOCOL_TRUSTED_PEERS?.trim();
 const PROXY_AUTH_USERNAME = process.env.PROXY_AUTH_USERNAME;
 const PROXY_AUTH_PASSWORD = process.env.PROXY_AUTH_PASSWORD;
 const PROXY_AUTH_SECONDARY_PASSWORD = process.env.PROXY_AUTH_SECONDARY_PASSWORD;
@@ -232,7 +234,7 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
   
   // AI-NOTE: [FIXED] Validate parsed URL and hostname
   if (!parsedUrl || !parsedUrl.hostname) {
-    log('error', 'Invalid target URL', { targetUrl, clientIP: req.socket.remoteAddress || 'unknown' });
+    log('error', 'Invalid target URL', { targetUrl, clientIP: proxyClientAddress(req.socket) });
     if (!res.headersSent && !res.destroyed) {
       try {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
@@ -565,13 +567,15 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
   const server = http.createServer();
   
   // AI-NOTE: [FIXED] Set maximum concurrent connections to prevent DoS attacks
-  server.maxConnections = MAX_CONCURRENT_CONNECTIONS;
+  const proxyProtocol = proxyProtocolPeers ? createProxyProtocolListener(server, proxyProtocolPeers) : undefined;
+  const listener = proxyProtocol?.listener ?? server;
+  listener.maxConnections = MAX_CONCURRENT_CONNECTIONS;
   
   // AI-NOTE: [CRITICAL] For CONNECT requests, Node.js uses special 'connect' event
   // This event is called BEFORE http.createServer handler for CONNECT requests
   server.on('connect', (req, clientSocket, head) => {
     const netSocket = clientSocket as net.Socket;
-    const clientIP = netSocket.remoteAddress || 'unknown';
+    const clientIP = proxyClientAddress(netSocket);
     const targetUrl = req.url || '';
     
     // AI-NOTE: [FIXED] Validate URL length to prevent DoS attacks
@@ -854,7 +858,7 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
   
   // Handle regular HTTP requests (not CONNECT)
   server.on('request', (req, res) => {
-    const clientIP = req.socket.remoteAddress || 'unknown';
+    const clientIP = proxyClientAddress(req.socket);
     
     // AI-NOTE: Health check endpoint for monitoring
     // AI-NOTE: [FIXED] Handle query string and validate HTTP method
@@ -1134,11 +1138,12 @@ function proxyHttpRequest(req: http.IncomingMessage, res: http.ServerResponse, t
   });
 
 // Start server
-server.listen(PROXY_PORT, PROXY_ADDRESS, () => {
+listener.listen(PROXY_PORT, PROXY_ADDRESS, () => {
   log('info', `Sami LLM Proxy Server started`, {
     port: PROXY_PORT,
     address: PROXY_ADDRESS,
     auth: PROXY_AUTH_USERNAME ? 'enabled' : 'disabled',
+    proxyProtocol: proxyProtocol ? 'v1' : 'off',
     destinationMode,
     allowedIPs: ALLOWED_IPS.length > 0 ? ALLOWED_IPS : 'all',
     logLevel: LOG_LEVEL,
@@ -1149,7 +1154,7 @@ server.listen(PROXY_PORT, PROXY_ADDRESS, () => {
   });
 });
 
-server.on('error', (err) => {
+listener.on('error', (err) => {
   log('error', 'Server error', {
     error: err.message,
     code: (err as any).code
@@ -1159,7 +1164,7 @@ server.on('error', (err) => {
 server.on('clientError', (err, socket) => {
   const netSocket = socket as net.Socket;
   const errorCode = (err as any).code;
-  const remoteAddress = netSocket.remoteAddress || 'unknown';
+  const remoteAddress = proxyClientAddress(netSocket);
   
   // AI-NOTE: Many parse errors are from bots/scanners sending malformed requests
   // These are expected on a public proxy server, so log as debug instead of error
@@ -1214,7 +1219,7 @@ function gracefulShutdown(signal: string) {
     return; // Shutdown already in progress
   }
   
-  server.close(() => {
+  listener.close(() => {
     log('info', 'Server closed');
     // AI-NOTE: [FIXED] Clear shutdown timeout if server closed successfully
     if (shutdownTimeout) {
@@ -1224,6 +1229,11 @@ function gracefulShutdown(signal: string) {
     process.exit(0);
   });
   
+  if (proxyProtocol) {
+    proxyProtocol.closePending();
+    server.close();
+  }
+
   // Force exit after timeout if graceful shutdown fails
   shutdownTimeout = setTimeout(() => {
     log('error', 'Forced shutdown after timeout');

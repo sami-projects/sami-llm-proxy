@@ -9,6 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "start:dev": "tsx src/index.ts",
     "build": "tsc",
+    "test": "node --import tsx --test tests/proxyProtocol.test.mjs",
     "docker:build": "docker build -t sami-llm-proxy .",
     "docker:run": "docker run -d --name sami-llm-proxy -p 8080:8080 sami-llm-proxy"
   },
